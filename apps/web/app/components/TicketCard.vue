@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { TICKET_STATUSES, type Ticket } from '#shared/contract'
 import { trailProgress } from '#shared/trail'
+import { cardStatusLabel } from '#shared/board'
 
 const props = defineProps<{ ticket: Ticket, movable: boolean, dragging: boolean, moving: boolean }>()
 const emit = defineEmits<{ dragstart: [event: DragEvent], dragend: [], move: [status: Ticket['status']], open: [rect: DOMRect] }>()
@@ -9,6 +10,8 @@ const root = ref<HTMLElement>()
 function open() { if (root.value) emit('open', root.value.getBoundingClientRect()) }
 // Whole-card click for mouse users; the title button below is the keyboard path.
 function onClick(e: MouseEvent) { if (!(e.target as HTMLElement).closest('select, a, button')) open() }
+// Columns group statuses, so a card says which one it is in when the column alone does not.
+const statusLabel = computed(() => cardStatusLabel(props.ticket.status))
 const trail = computed(() => trailProgress(props.ticket.steps ?? []))
 const subs = computed(() => {
   const live = (props.ticket.subtasks ?? []).filter(s => s.status !== 'canceled')
@@ -38,7 +41,8 @@ const label = (s: string) => s.replace('_', ' ')
     <button class="title" @click="open">{{ ticket.title }}</button>
     <MiniTrail v-if="ticket.steps?.length" :steps="ticket.steps" />
     <button v-if="trail.complete && movable && !['done', 'canceled'].includes(ticket.status)" class="nudge" @click="emit('move', 'done')">🏁 Trail complete · move to Done</button>
-    <div v-if="ticket.priority !== 'none' || ticket.pullRequests?.length || ticket.assignee || subs.total" class="card-foot">
+    <div v-if="statusLabel || ticket.priority !== 'none' || ticket.pullRequests?.length || ticket.assignee || subs.total" class="card-foot">
+      <span v-if="statusLabel" class="pill status-pill"><span class="dot" :style="{ background: `var(--s-${ticket.status})` }" />{{ statusLabel }}</span>
       <span v-if="ticket.priority !== 'none'" :class="['pill', ticket.priority]"><span class="dot" />{{ ticket.priority }}</span>
       <span v-if="subs.total" class="pill subs-pill" :title="`${subs.reached} of ${subs.total} subtasks are in review or beyond`">🧩 {{ subs.reached }}/{{ subs.total }}</span>
       <a
