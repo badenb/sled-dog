@@ -71,7 +71,7 @@ The ticket then **follows its subtasks**:
 
 ## Tickets, trails and teams
 
-The board columns are fixed for everyone (backlog, todo, in progress, in review, test, done, canceled), so every team shares one language. What changes per ticket is its **trail**: an ordered list of checkpoints (design, copy, approvals, QA) that people add, rename, reorder (drag, or the arrow buttons), and assign to a person or a **team**. Click a card to open the ticket; the URL carries `?ticket=SD-12` so it can be shared.
+The board has four generic columns for everyone: **To do** (backlog, todo), **In progress**, **Review** (in review, test) and **Done**, with canceled tickets in a bar underneath, so every team shares one language. Tickets keep their detailed status; a card says which one when the column alone does not. Dropping a card in a column sets todo, in progress, in review or done, and dropping it where it already is changes nothing. What changes per ticket is its **trail**: an ordered list of checkpoints (design, copy, approvals, QA) that people add, rename, reorder (drag, or the arrow buttons), and assign to a person or a **team**. Click a card to open the ticket; the URL carries `?ticket=SD-12` so it can be shared.
 
 - **Who can complete a checkpoint:** owners and engineers can complete any of them. Anyone else (including the read-only stakeholder role) can complete a checkpoint assigned to them, or to a team they belong to, and nothing more: they still cannot rename, reassign, add, or delete. The server enforces this; the UI only hides what you cannot do.
 - **Teams** are named groups (Design, Legal) that owners create on the **Team** page. Deleting a team un-assigns its checkpoints rather than deleting them.

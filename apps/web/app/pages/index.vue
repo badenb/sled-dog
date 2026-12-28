@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { TICKET_STATUSES, type Envelope, type Ticket } from '#shared/contract'
-import { byRecent, moveTicket, revertMove } from '#shared/board'
-
-const WORKING = TICKET_STATUSES.filter(s => s !== 'canceled')
+import type { Envelope, Ticket } from '#shared/contract'
+import { byRecent, COLUMNS, dropStatus, moveTicket, revertMove, type Column } from '#shared/board'
 
 const sheet = useTicketSheet()
 
@@ -13,7 +11,9 @@ const { data, refresh, error } = await useFetch<Envelope<Ticket[]>>('/api/ticket
 // Local copy so a drag can update the board instantly; re-synced whenever the server data reloads.
 const tickets = ref<Ticket[]>([])
 watch(data, v => { tickets.value = v?.data ?? [] }, { immediate: true })
-const byStatus = (status: string) => tickets.value.filter(t => t.status === status).sort(byRecent)
+const inStatuses = (statuses: readonly string[]) => tickets.value.filter(t => statuses.includes(t.status)).sort(byRecent)
+const canceled = computed(() => inStatuses(['canceled']))
+const countIn = (key: Column['key']) => inStatuses(COLUMNS.find(c => c.key === key)!.statuses).length
 
 // The board asks for at most 200 tickets. If there are more, say so instead of letting a full page look like everything.
 const truncated = computed(() => !!data.value?.meta?.truncated)
@@ -55,15 +55,21 @@ function onDragStart(event: DragEvent, id: string) {
   event.dataTransfer?.setData('text/plain', id)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
 }
-function onDrop(status: Ticket['status']) {
+// A drop target is a board column, or the canceled bar.
+type Target = Column | 'canceled'
+const targetKey = (t: Target) => (t === 'canceled' ? t : t.key)
+function onDrop(target: Target) {
   const id = dragging.value
   dragging.value = over.value = null
-  if (id) move(id, status)
+  const current = tickets.value.find(t => t.id === id)
+  if (!current) return
+  const status = target === 'canceled' ? target : dropStatus(target, current.status)
+  if (status) move(current.id, status)
 }
-const dropProps = (status: Ticket['status']) => ({
-  onDragover: (e: DragEvent) => { if (canMove.value) { e.preventDefault(); over.value = status } },
-  onDragleave: () => { if (over.value === status) over.value = null },
-  onDrop: (e: DragEvent) => { e.preventDefault(); if (canMove.value) onDrop(status) },
+const dropProps = (target: Target) => ({
+  onDragover: (e: DragEvent) => { if (canMove.value) { e.preventDefault(); over.value = targetKey(target) } },
+  onDragleave: () => { if (over.value === targetKey(target)) over.value = null },
+  onDrop: (e: DragEvent) => { e.preventDefault(); if (canMove.value) onDrop(target) },
 })
 
 const title = ref('')
@@ -85,14 +91,13 @@ async function create() {
     saving.value = false
   }
 }
-const label = (s: string) => s.replace('_', ' ')
 </script>
 
 <template>
   <div class="page-head">
     <div>
       <h1>Tickets</h1>
-      <p class="muted small">{{ tickets.length }} total · {{ byStatus('in_review').length }} in review · {{ byStatus('in_progress').length }} in progress</p>
+      <p class="muted small">{{ tickets.length }} total · {{ countIn('review') }} in review · {{ countIn('in_progress') }} in progress</p>
     </div>
     <NuxtLink class="archive-link" :to="{ path: '/search', query: { archived: 'only' } }" :title="`Finished tickets leave the board after ${archiveRule?.data.summary ?? 'a while'}`">
       <span aria-hidden="true">📦</span> Archive <span class="count-pill">{{ archivedCount }}</span>
@@ -111,16 +116,16 @@ const label = (s: string) => s.replace('_', ' ')
   <p v-if="truncated" class="notice" role="status">Showing the {{ tickets.length }} most recently updated of {{ totalTickets }} tickets. Older ones are hidden. Archive finished work to make room.</p>
 
   <div class="board">
-    <section v-for="status in WORKING" :key="status" :class="['col', { over: over === status && canMove }]" v-bind="dropProps(status)">
-      <div class="col-head"><span class="dot" :style="{ background: `var(--s-${status})` }" />{{ label(status) }}<span class="count">{{ byStatus(status).length }}</span></div>
+    <section v-for="column in COLUMNS" :key="column.key" :class="['col', { over: over === column.key && canMove }]" v-bind="dropProps(column)">
+      <div class="col-head"><span class="dot" :style="{ background: `var(--s-${column.drop})` }" />{{ column.label }}<span class="count">{{ inStatuses(column.statuses).length }}</span></div>
       <div class="cards">
         <TicketCard
-          v-for="t in byStatus(status)" :key="t.id" :ticket="t" :movable="canMove" :dragging="dragging === t.id" :moving="moving.has(t.id)"
+          v-for="t in inStatuses(column.statuses)" :key="t.id" :ticket="t" :movable="canMove" :dragging="dragging === t.id" :moving="moving.has(t.id)"
           @dragstart="onDragStart($event, t.id)" @dragend="dragging = over = null" @move="move(t.id, $event)" @open="sheet.open(t.id, $event)"
         />
-        <div v-if="!byStatus(status).length" class="empty">{{ canMove ? 'Drop a ticket here' : 'Nothing here' }}</div>
+        <div v-if="!inStatuses(column.statuses).length" class="empty">{{ canMove ? 'Drop a ticket here' : 'Nothing here' }}</div>
       </div>
-      <p v-if="status === 'done'" class="col-note muted small">
+      <p v-if="column.key === 'done'" class="col-note muted small">
         Archived after {{ archiveRule?.data.summary ?? '…' }}.
         <NuxtLink v-if="me?.can['team:manage']" to="/settings/archive">Change</NuxtLink>
       </p>
@@ -130,16 +135,16 @@ const label = (s: string) => s.replace('_', ' ')
   <div :class="['cancel-bar', { over: over === 'canceled' && canMove }]" v-bind="dropProps('canceled')">
     <button class="ghost" :aria-expanded="showCanceled" @click="showCanceled = !showCanceled">
       <span class="dot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--s-canceled)" />
-      Canceled · {{ byStatus('canceled').length }}
+      Canceled · {{ canceled.length }}
       <span class="muted small">{{ canMove ? '· drop here to cancel' : '' }}</span>
       <span style="margin-left: auto" aria-hidden="true">{{ showCanceled ? '▾' : '▸' }}</span>
     </button>
     <div v-if="showCanceled" class="cards">
       <TicketCard
-        v-for="t in byStatus('canceled')" :key="t.id" :ticket="t" :movable="canMove" :dragging="dragging === t.id" :moving="moving.has(t.id)"
+        v-for="t in canceled" :key="t.id" :ticket="t" :movable="canMove" :dragging="dragging === t.id" :moving="moving.has(t.id)"
         @dragstart="onDragStart($event, t.id)" @dragend="dragging = over = null" @move="move(t.id, $event)" @open="sheet.open(t.id, $event)"
       />
-      <div v-if="!byStatus('canceled').length" class="empty">No canceled tickets</div>
+      <div v-if="!canceled.length" class="empty">No canceled tickets</div>
     </div>
   </div>
 </template>
